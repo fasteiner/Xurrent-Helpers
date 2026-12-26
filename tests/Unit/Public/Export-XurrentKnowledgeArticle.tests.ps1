@@ -586,7 +586,7 @@ Instructions for the empty instances article.
         ) {
             Set-Content -Path $script:manyEnv -Value "SERVICE=svc`n$Line" -Encoding UTF8
             Export-XurrentKnowledgeArticle -Folder $script:manyDir.FullName -EnvFile $script:manyEnv -OutputPath $script:manyOutput -WarningVariable warnings -WarningAction SilentlyContinue
-            (($warnings | ForEach-Object Message) -join "`n") | Should -Match "SERVICE_INSTANCES in .* could not be read\. Write several names as 'name A','name B'\."
+            (($warnings | ForEach-Object Message) -join "`n") | Should -Match "SERVICE_INSTANCES in .* could not be read\. Write several names as 'name A','name B'\. For a name with an apostrophe, use -ServiceInstances"
             (Import-Csv -Path $script:manyOutput -Encoding UTF8).'Service Instances' | Should -BeNullOrEmpty
 
             Export-XurrentKnowledgeArticle -Folder $script:manyDir.FullName -ServiceInstances 'inst A' -EnvFile $script:manyEnv -OutputPath $script:manyOutput -WarningVariable warnings -WarningAction SilentlyContinue

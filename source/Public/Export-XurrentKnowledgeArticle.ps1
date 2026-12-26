@@ -139,7 +139,7 @@ function Export-XurrentKnowledgeArticle
                     if ($null -ne $names) { $ServiceInstances = $names }
                     else
                     {
-                        Write-Warning "SERVICE_INSTANCES in $EnvFile could not be read. Write several names as 'name A','name B'."
+                        Write-Warning "SERVICE_INSTANCES in $EnvFile could not be read. Write several names as 'name A','name B'. For a name with an apostrophe, use -ServiceInstances or the **Service Instances:** line in the article."
                     }
                 }
                 elseif ($line -match "^([A-Z_]+)\s*=\s*'?([^']*?)'?\s*$")
