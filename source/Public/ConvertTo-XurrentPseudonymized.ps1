@@ -237,7 +237,7 @@ function ConvertTo-XurrentPseudonymized
             }
             foreach ($name in $target.MissingColumns)
             {
-                Write-Warning "Column '$name' not found in $($target.Path). The file has: '$($headers -join "', '")'"
+                Write-Warning "Column '$name' not found in $($target.Path). The file is written, but nothing was replaced for this column: it may still contain real values. The file has: '$($headers -join "', '")'"
             }
 
             $replaced = 0

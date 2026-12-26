@@ -414,7 +414,7 @@ Describe 'ConvertTo-XurrentPseudonymized' {
             $result.Status | Should -BeExactly 'PartlyPseudonymized'
             $result.MissingColumns | Should -Be 'Requestd for'
             $result.Reason | Should -BeNullOrEmpty
-            $warnings[0] | Should -Match "Column 'Requestd for' not found in .* The file has: 'Number', 'Subject'"
+            $warnings[0] | Should -Match "Column 'Requestd for' not found in .*\. The file is written, but nothing was replaced for this column: it may still contain real values\. The file has: 'Number', 'Subject'"
             Test-Path -LiteralPath $result.OutputPath | Should -BeTrue
         }
 
