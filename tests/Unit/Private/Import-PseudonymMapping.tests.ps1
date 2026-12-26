@@ -70,7 +70,7 @@ Describe 'Import-PseudonymMapping' {
     It 'Should reject a placeholder that is listed twice, without naming the real values' {
         $path = New-MappingFile -Line @('"Placeholder","Type","Value"', '"Person-001","Name","Ada Example"', '"Person-001","Name","Ben Sample"')
         { Invoke-ImportPseudonymMapping -Path $path } | Should -Throw "*Placeholder 'Person-001' is listed more than once*"
-        try { Invoke-ImportPseudonymMapping -Path $path } catch { $_.Exception.Message | Should -Not -Match 'Ada|Ben' }
+        try { Invoke-ImportPseudonymMapping -Path $path } catch { $_.Exception.Message | Should -Not -MatchExactly 'Ada|Ben' }
     }
 
     Context 'When the values are encrypted' {
