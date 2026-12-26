@@ -16,8 +16,8 @@ For detailed API reference, see the [Xurrent API documentation](https://develope
 | Knowledge Articles                     | CSV Exports                             |
 | -------------------------------------- | --------------------------------------- |
 | ConvertTo-XurrentKnowledgeArticle      | ConvertTo-XurrentCrossEnvironmentImport |
-| ConvertFrom-XurrentKnowledgeArticle    |                                         |
-| Export-XurrentKnowledgeArticle         |                                         |
+| ConvertFrom-XurrentKnowledgeArticle    | ConvertTo-XurrentPseudonymized          |
+| Export-XurrentKnowledgeArticle         | ConvertFrom-XurrentPseudonymized        |
 | Import-XurrentKnowledgeArticle         |                                         |
 | New-XurrentKnowledgeArticleCsvExample  |                                         |
 | New-XurrentKnowledgeArticleTemplate    |                                         |
@@ -140,3 +140,35 @@ Get-ChildItem .\Exports -Filter '*.csv' | ConvertTo-XurrentCrossEnvironmentImpor
 ```
 
 Rows without an `ID` stay untouched, so running the cmdlet twice is safe. The files are overwritten in place as UTF-8 without BOM; column order and multi-line values (such as the HTML of UI extensions) stay unchanged.
+
+### Pseudonymize exports for analysis
+
+Analysis scripts often only need the shape of the data, not real names, e-mail addresses or IPs. `ConvertTo-XurrentPseudonymized` replaces the values of the columns you name with consistent placeholders and keeps the real values in a local mapping file; `ConvertFrom-XurrentPseudonymized` translates the results back.
+
+```powershell
+# Writes requests.pseudonymized.csv and pseudonymization.mapping.csv next to requests.csv
+ConvertTo-XurrentPseudonymized -Path .\requests.csv -ColumnType @{
+    'Requested by'       = 'Name'    # Person-001
+    'Requested for'      = 'Name'
+    'Requested by email' = 'Email'   # user001@example.invalid
+    'IP address'         = 'IP'      # 198.18.0.1
+} -Column 'Organization'             # Text-001
+
+# Several exports share one mapping, so the same person gets the same placeholder everywhere
+Get-ChildItem .\Exports -Filter '*.csv' |
+    ConvertTo-XurrentPseudonymized -ColumnType @{ 'Requested by' = 'Name' } -MappingPath ..\Local\exports.mapping.csv
+
+# Translate an analysis result back: files are written as <name>.restored.<ext>, text is returned
+ConvertFrom-XurrentPseudonymized -Path .\analysis.md -MappingPath .\pseudonymization.mapping.csv
+Get-Content .\summary.txt | ConvertFrom-XurrentPseudonymized -MappingPath .\pseudonymization.mapping.csv
+```
+
+- The same value always gets the same placeholder, across columns, files and runs with the same mapping file. An existing mapping is extended, never overwritten.
+- The original export is never changed. Column order, the other columns and multi-line values stay as they are; free text in other columns is **not** scanned for personal data.
+- Check `Status` in the output. `Skipped`: nothing was written, `Reason` says why, for example because none of the columns was found. `PartlyPseudonymized`: the columns in `MissingColumns` were not found, so the file may still contain real values.
+- Files saved by Excel with German regional settings are separated by semicolons: pass `-Delimiter ';'` to both cmdlets. Save them as `CSV UTF-8`: a file in another encoding is skipped, because umlauts would be lost.
+- A second run over the same folder skips the `*.pseudonymized.csv` files of the first one.
+- The real values in the mapping file are encrypted: only the Windows account that wrote it can read it, on the same computer. Restore results there, and keep the original exports: on a new computer, or after the account is recreated, the mapping can no longer be read.
+- Linux and macOS cannot encrypt the mapping, so the cmdlet stops there without writing anything. `-AllowUnprotectedMapping` writes it in clear text instead.
+- A mapping in clear text from an earlier version can still be read; on Windows, the next pseudonymization writes it back encrypted.
+- Keep the mapping local and out of every repository; its default name ends in `.mapping.csv`, which this repository's `.gitignore` excludes.
