@@ -8,7 +8,8 @@ function Get-PreludeServiceInstance
         Returns every service instance listed under **Service Instances:** as a separate string.
         Two layouts are read: a Markdown list below an empty **Service Instances:** line, and the
         layout written up to version 0.8.0, with the first instance on the line itself and one
-        more on each following line. The list ends at an empty line or the next metadata line.
+        more on each following line. A list ends at the first line that is neither empty nor a
+        list item, the other layout at an empty line or the next metadata line.
 
         .PARAMETER Prelude
         The part of the Markdown document before the first ## heading.
@@ -39,21 +40,20 @@ function Get-PreludeServiceInstance
             foreach ($line in $lines)
             {
                 if ($line -notmatch '\S' -or $line -match '^\*\*[^*]+:\*\*') { return }
-                $line.Trim()
+                # A list below a filled line was added by hand: its marker is not part of the name.
+                $line.Trim() -replace '^[-*+][ \t]+', ''
             }
             return
         }
 
-        $found = $false
         foreach ($line in $lines)
         {
             if ($line -match '^\s*[-*+][ \t]+(.*\S)')
             {
-                $found = $true
                 $Matches[1]
             }
-            # Markdown formatters put an empty line between the label and its list.
-            elseif ($found -or $line -match '\S') { return }
+            # Markdown formatters put empty lines before the list and between its items.
+            elseif ($line -match '\S') { return }
         }
     }
 }

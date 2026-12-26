@@ -69,7 +69,7 @@ SERVICE=techwork automator
 SERVICE_INSTANCES=techwork automator for techwork
 ```
 
-Several service instances go in quotes, separated by commas, in the `.env` file as well as in the parameter:
+Several service instances go in single quotes, separated by commas, in the `.env` file as well as in the parameter:
 
 ```ini
 SERVICE_INSTANCES='My Service for Customer A','My Service for Customer B'

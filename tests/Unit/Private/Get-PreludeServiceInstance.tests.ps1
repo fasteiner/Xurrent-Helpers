@@ -14,6 +14,8 @@ Describe 'Get-PreludeServiceInstance' {
         @{ Name = 'the layout of version 0.8.0 directly followed by metadata'; Text = "**Service Instances:** inst A`ninst B`n**Keywords:** k"; Expected = @('inst A', 'inst B') }
         @{ Name = 'a list'; Text = "**Service Instances:**`n- inst A`n- inst B`n`n**Keywords:** k"; Expected = @('inst A', 'inst B') }
         @{ Name = 'a list after an empty line'; Text = "**Service Instances:** `n`n* inst A`n* inst B`n`nFree text"; Expected = @('inst A', 'inst B') }
+        @{ Name = 'a list with empty lines between its items'; Text = "**Service Instances:**`n- inst A`n`n- inst B`n`n`n- inst C`n`n**Keywords:** k`n- no instance"; Expected = @('inst A', 'inst B', 'inst C') }
+        @{ Name = 'a list below a filled line'; Text = "**Service Instances:** inst A`n- inst B`n* inst C`n`nFree text"; Expected = @('inst A', 'inst B', 'inst C') }
         @{ Name = 'a list with one entry'; Text = "**Service Instances:**`n- inst A"; Expected = @('inst A') }
         @{ Name = 'names that start with a hyphen'; Text = "**Service Instances:**`n- - inst A`n- inst - B"; Expected = @('- inst A', 'inst - B') }
     ) {

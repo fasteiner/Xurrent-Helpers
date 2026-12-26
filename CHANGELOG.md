@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - `ConvertFrom-XurrentKnowledgeArticle` / `Import-XurrentKnowledgeArticle`: Several service instances are written as a Markdown list below `**Service Instances:**`. A single one stays on the line.
-- `ConvertTo-XurrentKnowledgeArticle` / `Export-XurrentKnowledgeArticle`: `-ServiceInstances` accepts several names, and so does the `.env` file: `SERVICE_INSTANCES='name A','name B'`.
+- `ConvertTo-XurrentKnowledgeArticle` / `Export-XurrentKnowledgeArticle`: `-ServiceInstances` accepts several names, and so does the `.env` file: `SERVICE_INSTANCES='name A','name B'`. A value that cannot be read gives a warning instead of being ignored silently.
 
 ## [0.8.0] - 2026-10-23
 

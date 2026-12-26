@@ -37,7 +37,7 @@ function Export-XurrentKnowledgeArticle
         .PARAMETER ServiceInstances
         Xurrent service instance name(s) for the Service Instances column. Optional - the Xurrent
         API does not require a value. Accepts several names. Can be supplied via
-        SERVICE_INSTANCES= in a .env file, several names as 'name A','name B'. The
+        SERVICE_INSTANCES= in a .env file, several names in single quotes as 'name A','name B'. The
         value is a fallback for articles without their own **Service Instances:** Markdown
         metadata; a warning naming the article's Subject is written for each article whose
         effective Service Instances value is empty, because that article will then be visible
@@ -131,12 +131,15 @@ function Export-XurrentKnowledgeArticle
         {
             foreach ($line in (Get-Content $EnvFile))
             {
-                # Several quoted names: SERVICE_INSTANCES='name A','name B'
-                if ($line -match "^SERVICE_INSTANCES\s*=\s*('[^']*'(?:\s*,\s*'[^']*')+)\s*$")
+                if ($line -match '^SERVICE_INSTANCES\s*=(.*)$')
                 {
-                    if (-not $PSBoundParameters.ContainsKey('ServiceInstances'))
+                    if ($PSBoundParameters.ContainsKey('ServiceInstances')) { continue }
+
+                    $names = ConvertFrom-ServiceInstanceSetting -Value $Matches[1]
+                    if ($null -ne $names) { $ServiceInstances = $names }
+                    else
                     {
-                        $ServiceInstances = [regex]::Matches($Matches[1], "'([^']*)'") | ForEach-Object { $_.Groups[1].Value }
+                        Write-Warning "SERVICE_INSTANCES in $EnvFile could not be read. Write several names as 'name A','name B'."
                     }
                 }
                 elseif ($line -match "^([A-Z_]+)\s*=\s*'?([^']*?)'?\s*$")
@@ -144,7 +147,6 @@ function Export-XurrentKnowledgeArticle
                     $key = $Matches[1]
                     $val = $Matches[2]
                     if ($key -eq 'SERVICE' -and -not $PSBoundParameters.ContainsKey('Service')) { $Service = $val }
-                    if ($key -eq 'SERVICE_INSTANCES' -and -not $PSBoundParameters.ContainsKey('ServiceInstances')) { $ServiceInstances = $val }
                 }
             }
         }
