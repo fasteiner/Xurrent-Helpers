@@ -32,7 +32,7 @@ Describe 'New-XurrentKnowledgeArticleCsvExample' {
 
         It 'Should write exactly one data row' {
             $rows = Import-Csv -Path $script:outputCsv
-            $rows.Count | Should -Be 1
+            @($rows).Count | Should -Be 1
         }
 
         It 'Should include all required columns' {

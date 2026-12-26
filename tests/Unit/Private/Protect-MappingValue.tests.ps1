@@ -19,7 +19,8 @@ Describe 'Protect-MappingValue' {
     It 'Should return a text without the real value' {
         $result = & (Get-Module $script:dscModuleName) { Protect-MappingValue -Value 'Ada Example' }
         $result | Should -Not -BeNullOrEmpty
-        $result | Should -Not -Match 'Ada'
+        # Case-sensitive: the encrypted text is hexadecimal and may contain 'ada' by chance.
+        $result | Should -Not -MatchExactly 'Ada'
     }
 
     # ConvertFrom-SecureString only encodes elsewhere, which this test would find.
