@@ -1,0 +1,45 @@
+name: Test
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  windows:
+    # Windows, because only there the pseudonymization mapping is really encrypted (DPAPI).
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # Required for GitVersion and the changelog test
+          persist-credentials: false
+
+      - name: Install GitVersion
+        uses: GitTools/actions/gitversion/setup@v3.1.1
+        with:
+          versionSpec: "5.x"
+
+      - name: Build and test in PowerShell 7
+        shell: pwsh
+        run: ./build.ps1 -ResolveDependency -Tasks build, test
+
+      - name: Unit tests in Windows PowerShell 5.1
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:PSModulePath = "$PWD\output\module;$PWD\output\RequiredModules;$env:PSModulePath"
+          "PowerShell $($PSVersionTable.PSVersion)"
+          Import-Module Pester -MinimumVersion 5.0
+          $result = Invoke-Pester -Path .\tests\Unit -Output Detailed -PassThru
+          if ($result.Result -ne 'Passed') { throw "Failed: $($result.FailedCount) tests, $($result.FailedContainersCount) files" }
