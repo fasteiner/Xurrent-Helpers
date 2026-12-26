@@ -481,4 +481,29 @@ Describe 'ConvertTo-XurrentPseudonymized' {
             'Text-001' | ConvertFrom-XurrentPseudonymized -MappingPath $result.MappingPath | Should -BeExactly $long
         }
     }
+
+    Context 'When a file is not UTF-8' {
+        It 'Should write nothing and name the reason, so two names never become one' {
+            $file = New-CsvFixture
+            # Windows-1252, as Excel saves a plain CSV: 0xFC and 0xF6 are not valid in UTF-8.
+            [System.IO.File]::WriteAllText($file.FullName, "Name`r`nM$([char]0xFC)ller`r`nM$([char]0xF6)ller`r`n", [System.Text.Encoding]::GetEncoding(28591))
+            $result = ConvertTo-XurrentPseudonymized -Path $file.FullName -Column 'Name'
+            $result.Status | Should -BeExactly 'Skipped'
+            $result.Reason | Should -Match 'not UTF-8.*CSV UTF-8'
+            Get-ChildItem -LiteralPath $file.DirectoryName | ForEach-Object Name | Should -Be 'export.csv'
+        }
+    }
+
+    Context 'When a folder is pseudonymized twice' {
+        It 'Should skip the output of the first run and leave the mapping as it is' {
+            $file = New-CsvFixture
+            $first = Get-ChildItem -LiteralPath $file.DirectoryName -Filter '*.csv' | ConvertTo-XurrentPseudonymized -ColumnType $script:types -MappingPath (Join-Path $TestDrive "$([System.Guid]::NewGuid()).mapping.csv")
+            $before = @(Get-MappingEntry -Path $first.MappingPath)
+            $second = @(Get-ChildItem -LiteralPath $file.DirectoryName -Filter '*.csv' | Sort-Object -Property Name | ConvertTo-XurrentPseudonymized -ColumnType $script:types -MappingPath $first.MappingPath)
+            $second.Status | Should -Be @('Pseudonymized', 'Skipped')
+            $second[1].Reason | Should -Match 'pseudonymized already'
+            @(Get-MappingEntry -Path $first.MappingPath).Value | Should -Be $before.Value
+            @(Get-ChildItem -LiteralPath $file.DirectoryName).Count | Should -Be 2
+        }
+    }
 }

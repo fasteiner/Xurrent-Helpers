@@ -23,7 +23,7 @@ function ConvertFrom-XurrentPseudonymized
         .PARAMETER Path
         One or more files to restore. Accepts the output of Get-ChildItem from the pipeline.
         Relative paths are resolved against the current location; missing files are reported
-        as warnings and skipped.
+        as warnings and skipped. Files that are not UTF-8 are skipped as well.
 
         .PARAMETER Text
         One or more strings to restore, for example an analysis result or the lines read with
@@ -190,12 +190,13 @@ function ConvertFrom-XurrentPseudonymized
 
             $counter.Replaced = 0
             $rows = @()
-            if ($extension -eq '.csv') { $rows = @(Import-Csv -LiteralPath $file -Encoding UTF8 -Delimiter $Delimiter) }
+            $reason = Get-FileEncodingProblem -Path $file
+            if (-not $reason -and $extension -eq '.csv') { $rows = @(Import-Csv -LiteralPath $file -Encoding UTF8 -Delimiter $Delimiter) }
 
-            $reason = if ($rows.Count -gt 0) { Get-CsvDelimiterProblem -Header $rows[0].PSObject.Properties.Name -Delimiter $Delimiter }
+            if ($rows.Count -gt 0) { $reason = Get-CsvDelimiterProblem -Header $rows[0].PSObject.Properties.Name -Delimiter $Delimiter }
             if ($reason)
             {
-                # Read with the wrong character, values after a comma would be lost.
+                # Read with the wrong encoding or delimiter, parts of the values would be lost.
                 Write-Warning "Nothing written for ${file}: $reason"
                 [PSCustomObject]@{ Path = $file; OutputPath = $target; Replaced = 0; Status = 'Skipped'; Reason = $reason }
                 continue

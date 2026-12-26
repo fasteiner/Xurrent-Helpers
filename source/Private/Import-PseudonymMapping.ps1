@@ -41,6 +41,9 @@ function Import-PseudonymMapping
 
     if (Test-Path -LiteralPath $Path -PathType Leaf)
     {
+        $problem = Get-FileEncodingProblem -Path $Path
+        if ($problem) { throw "The mapping cannot be read: $Path. $problem" }
+
         $rows = @(Import-Csv -LiteralPath $Path -Encoding UTF8)
         if ($rows.Count -gt 0)
         {

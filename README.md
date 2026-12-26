@@ -166,7 +166,8 @@ Get-Content .\summary.txt | ConvertFrom-XurrentPseudonymized -MappingPath .\pseu
 - The same value always gets the same placeholder, across columns, files and runs with the same mapping file. An existing mapping is extended, never overwritten.
 - The original export is never changed. Column order, the other columns and multi-line values stay as they are; free text in other columns is **not** scanned for personal data.
 - Check `Status` in the output. `Skipped`: nothing was written, `Reason` says why, for example because none of the columns was found. `PartlyPseudonymized`: the columns in `MissingColumns` were not found, so the file may still contain real values.
-- Files saved by Excel with German regional settings are separated by semicolons: pass `-Delimiter ';'` to both cmdlets.
+- Files saved by Excel with German regional settings are separated by semicolons: pass `-Delimiter ';'` to both cmdlets. Save them as `CSV UTF-8`: a file in another encoding is skipped, because umlauts would be lost.
+- A second run over the same folder skips the `*.pseudonymized.csv` files of the first one.
 - The real values in the mapping file are encrypted: only the Windows account that wrote it can read it, on the same computer. Restore results there, and keep the original exports: on a new computer, or after the account is recreated, the mapping can no longer be read.
 - Linux and macOS cannot encrypt the mapping, so the cmdlet stops there without writing anything. `-AllowUnprotectedMapping` writes it in clear text instead.
 - A mapping in clear text from an earlier version can still be read; on Windows, the next pseudonymization writes it back encrypted.

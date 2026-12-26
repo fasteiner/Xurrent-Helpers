@@ -105,4 +105,10 @@ Describe 'Import-PseudonymMapping' {
             Should -Invoke -ModuleName $script:dscModuleName -CommandName Unprotect-MappingValue -Times 0 -Scope It
         }
     }
+
+    It 'Should reject a file that is not UTF-8' {
+        $path = New-MappingFile -Line @('"Placeholder","Type","Value"')
+        [System.IO.File]::WriteAllText($path, "`"Placeholder`",`"Type`",`"Value`"`r`n`"Person-001`",`"Name`",`"M$([char]0xFC)ller`"`r`n", [System.Text.Encoding]::GetEncoding(28591))
+        { Invoke-ImportPseudonymMapping -Path $path } | Should -Throw '*mapping cannot be read*not UTF-8*'
+    }
 }

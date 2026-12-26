@@ -256,4 +256,17 @@ Describe 'ConvertFrom-XurrentPseudonymized' {
             Test-Path -LiteralPath $output | Should -BeFalse
         }
     }
+
+    Context 'When a file is not UTF-8' {
+        It 'Should write nothing for a <Extension> file and name the reason' -ForEach @(@{ Extension = 'csv' }, @{ Extension = 'txt' }) {
+            $folder = Join-Path $TestDrive ([System.Guid]::NewGuid().ToString())
+            $mapping = New-MappingFixture -Folder $folder
+            $file = Join-Path $folder "result.$Extension"
+            [System.IO.File]::WriteAllText($file, "Person-001 gr$([char]0xFC)$([char]0xDF)t`r`nx`r`n", [System.Text.Encoding]::GetEncoding(28591))
+            $result = ConvertFrom-XurrentPseudonymized -Path $file -MappingPath $mapping.FullName -WarningAction SilentlyContinue
+            $result.Status | Should -BeExactly 'Skipped'
+            $result.Reason | Should -Match 'not UTF-8'
+            Test-Path -LiteralPath $result.OutputPath | Should -BeFalse
+        }
+    }
 }

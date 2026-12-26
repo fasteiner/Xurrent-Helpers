@@ -32,7 +32,8 @@ function ConvertTo-XurrentPseudonymized
         .PARAMETER Path
         One or more CSV export files to pseudonymize. Accepts pipeline input, including the
         output of Get-ChildItem. Relative paths are resolved against the current location;
-        missing files are reported as warnings and skipped.
+        missing files are reported as warnings and skipped. Files that are not UTF-8 and files
+        named *.pseudonymized.csv (the output of an earlier run) are skipped as well.
 
         .PARAMETER Column
         Names of the columns whose values are replaced, for example 'Requested by'. Columns
@@ -213,6 +214,19 @@ function ConvertTo-XurrentPseudonymized
 
         foreach ($target in $targets)
         {
+            $target.Reason = if ($target.Path -like '*.pseudonymized.csv')
+            {
+                # A second run over the same folder would enter placeholders as real values.
+                'The name says that it is pseudonymized already. Rename the file to pseudonymize it again'
+            }
+            else { Get-FileEncodingProblem -Path $target.Path }
+            if ($target.Reason)
+            {
+                $target.Status = 'Skipped'
+                Write-Warning "Nothing written for $($target.Path): $($target.Reason)"
+                continue
+            }
+
             $rows = @(Import-Csv -LiteralPath $target.Path -Encoding UTF8 -Delimiter $Delimiter)
             if ($rows.Count -eq 0)
             {
