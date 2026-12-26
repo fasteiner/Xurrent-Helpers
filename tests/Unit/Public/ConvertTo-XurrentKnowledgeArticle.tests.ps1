@@ -467,4 +467,31 @@ Description body.
             $result.Keywords | Should -Be 'kw1'
         }
     }
+
+    Context 'When there are several service instances' {
+        BeforeAll {
+            $script:multiFile = New-TemporaryFile
+        }
+
+        AfterAll {
+            Remove-Item -Path $script:multiFile.FullName -Force -ErrorAction SilentlyContinue
+        }
+
+        It 'Should join the instances of a file written by version 0.8.0 with a line break' {
+            Set-Content -Path $script:multiFile.FullName -Encoding UTF8 -Value "# A`n`n**Service Instances:** inst A`ninst B`n`n**Keywords:** k`n`n## Description`nd"
+            $result = ConvertTo-XurrentKnowledgeArticle -File $script:multiFile.FullName -Service 's' -ServiceInstances 'i'
+            $result.'Service Instances' | Should -BeExactly "inst A`ninst B"
+            $result.Keywords | Should -Be 'k'
+        }
+
+        It 'Should accept several names for -ServiceInstances and use them only without own metadata' {
+            Set-Content -Path $script:multiFile.FullName -Encoding UTF8 -Value "# A`n`n## Description`nd"
+            $result = ConvertTo-XurrentKnowledgeArticle -File $script:multiFile.FullName -Service 's' -ServiceInstances 'inst A', 'inst B'
+            $result.'Service Instances' | Should -BeExactly "inst A`ninst B"
+
+            Set-Content -Path $script:multiFile.FullName -Encoding UTF8 -Value "# A`n`n**Service Instances:**`n- own`n`n## Description`nd"
+            $result = ConvertTo-XurrentKnowledgeArticle -File $script:multiFile.FullName -Service 's' -ServiceInstances 'inst A', 'inst B'
+            $result.'Service Instances' | Should -BeExactly 'own'
+        }
+    }
 }

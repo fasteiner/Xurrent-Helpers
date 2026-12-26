@@ -8,8 +8,9 @@ function ConvertTo-XurrentKnowledgeArticle
         Reads a *KnowledgeArticle.md file and extracts the Subject (first H1 heading),
         Description (## Description section), Instructions (## Instructions section),
         Keywords (**Keywords:** line), ID (**ID:** line), Service (**Service:** line),
-        and Service Instances (**Service Instances:** line) into a PSCustomObject formatted
-        for the Xurrent / 4me bulk-import CSV schema. Service metadata from the Markdown
+        and Service Instances (list below the **Service Instances:** line, or the value on that
+        line) into a PSCustomObject formatted for the Xurrent / 4me bulk-import CSV schema.
+        Several service instances are joined with a line break, as in the Xurrent export. Service metadata from the Markdown
         prelude is used first; the Service and ServiceInstances parameters are fallbacks.
 
         .PARAMETER File
@@ -20,13 +21,18 @@ function ConvertTo-XurrentKnowledgeArticle
         The Xurrent service name to write to the Service column of the import row.
 
         .PARAMETER ServiceInstances
-        The Xurrent service instance name(s) for the Service Instances column. Optional - the Xurrent API does not require a value.
+        The Xurrent service instance name(s) for the Service Instances column. Accepts several names.
+        Optional - the Xurrent API does not require a value.
 
         .EXAMPLE
         Get-Item .\MyAppKnowledgeArticle.md | ConvertTo-XurrentKnowledgeArticle -Service 'techwork automator' -ServiceInstances 'techwork automator for ACS'
 
         .EXAMPLE
         Get-ChildItem -Recurse -Filter '*KnowledgeArticle.md' | ConvertTo-XurrentKnowledgeArticle -Service 'my svc' -ServiceInstances 'my inst'
+
+        .EXAMPLE
+        ConvertTo-XurrentKnowledgeArticle -File .\VpnKnowledgeArticle.md -Service 'my svc' -ServiceInstances 'my inst A', 'my inst B'
+        Uses both service instances when the article does not list any itself.
     #>
     [CmdletBinding()]
     [OutputType([PSCustomObject])]
@@ -42,8 +48,8 @@ function ConvertTo-XurrentKnowledgeArticle
         $Service,
 
         [Parameter()]
-        [string]
-        $ServiceInstances = ''
+        [string[]]
+        $ServiceInstances = @()
     )
 
     process
@@ -87,13 +93,12 @@ function ConvertTo-XurrentKnowledgeArticle
         if ($prelude -match '(?m)^\*\*ID:\*\*[ \t]*(.*?)[ \t]*$') { $id = $Matches[1].Trim() }
         $metadataService = ''
         if ($prelude -match '(?m)^\*\*Service:\*\*[ \t]*(.*?)[ \t]*$') { $metadataService = $Matches[1].Trim() }
-        $metadataServiceInstances = ''
-        if ($prelude -match '(?m)^\*\*Service Instances:\*\*[ \t]*(.*?)[ \t]*$') { $metadataServiceInstances = $Matches[1].Trim() }
+        $metadataServiceInstances = @(Get-PreludeServiceInstance -Prelude $prelude)
         $keywords = ''
         if ($raw -match '(?m)^\*\*Keywords:\*\*[ \t]*(.*?)[ \t]*$') { $keywords = $Matches[1].Trim() }
 
         $effectiveService = if ($metadataService) { $metadataService } else { $Service }
-        $effectiveServiceInstances = if ($metadataServiceInstances) { $metadataServiceInstances } else { $ServiceInstances }
+        $effectiveServiceInstances = if ($metadataServiceInstances.Count -gt 0) { $metadataServiceInstances } else { ConvertTo-ServiceInstanceList -Value $ServiceInstances }
 
         [PSCustomObject]@{
             ID                  = $id
@@ -101,7 +106,7 @@ function ConvertTo-XurrentKnowledgeArticle
             'Source ID'         = ''
             Status              = 'work_in_progress'
             Service             = $effectiveService
-            'Service Instances' = $effectiveServiceInstances
+            'Service Instances' = @($effectiveServiceInstances) -join "`n"
             Subject             = $subject
             Description         = Get-Section -Content $raw -Heading 'Description'
             Instructions        = Get-Section -Content $raw -Heading 'Instructions'

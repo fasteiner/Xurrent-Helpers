@@ -36,7 +36,8 @@ function Export-XurrentKnowledgeArticle
 
         .PARAMETER ServiceInstances
         Xurrent service instance name(s) for the Service Instances column. Optional - the Xurrent
-        API does not require a value. Can be supplied via SERVICE_INSTANCES= in a .env file. The
+        API does not require a value. Accepts several names. Can be supplied via
+        SERVICE_INSTANCES= in a .env file, several names as 'name A','name B'. The
         value is a fallback for articles without their own **Service Instances:** Markdown
         metadata; a warning naming the article's Subject is written for each article whose
         effective Service Instances value is empty, because that article will then be visible
@@ -69,6 +70,10 @@ function Export-XurrentKnowledgeArticle
         $articles = ConvertTo-XurrentKnowledgeArticle -File .\MyArticleKnowledgeArticle.md -Service 'svc' -ServiceInstances 'inst'
         Export-XurrentKnowledgeArticle -InputObject $articles
         Passes an object array directly without pipeline.
+
+        .EXAMPLE
+        Export-XurrentKnowledgeArticle -Folder .\Articles -Service 'my svc' -ServiceInstances 'my inst A', 'my inst B'
+        Links every article without its own service instances to both instances.
     #>
     [CmdletBinding(SupportsShouldProcess = $true, DefaultParameterSetName = 'FromFolder')]
     param
@@ -87,8 +92,8 @@ function Export-XurrentKnowledgeArticle
         $Service = 'techwork automator',
 
         [Parameter(ParameterSetName = 'FromFolder')]
-        [string]
-        $ServiceInstances = '',
+        [string[]]
+        $ServiceInstances = @(),
 
         [Parameter()]
         [string]
@@ -126,7 +131,15 @@ function Export-XurrentKnowledgeArticle
         {
             foreach ($line in (Get-Content $EnvFile))
             {
-                if ($line -match "^([A-Z_]+)\s*=\s*'?([^']*?)'?\s*$")
+                # Several quoted names: SERVICE_INSTANCES='name A','name B'
+                if ($line -match "^SERVICE_INSTANCES\s*=\s*('[^']*'(?:\s*,\s*'[^']*')+)\s*$")
+                {
+                    if (-not $PSBoundParameters.ContainsKey('ServiceInstances'))
+                    {
+                        $ServiceInstances = [regex]::Matches($Matches[1], "'([^']*)'") | ForEach-Object { $_.Groups[1].Value }
+                    }
+                }
+                elseif ($line -match "^([A-Z_]+)\s*=\s*'?([^']*?)'?\s*$")
                 {
                     $key = $Matches[1]
                     $val = $Matches[2]

@@ -231,4 +231,20 @@ Describe 'ConvertFrom-XurrentKnowledgeArticle' {
             (Get-ChildItem $script:whatIfDir.FullName).Count | Should -Be 0
         }
     }
+
+    Context 'When the row has a ServiceInstances array' {
+        It 'Should write one list item per instance' {
+            $dir = New-Item -ItemType Directory -Path (Join-Path ([System.IO.Path]::GetTempPath()) ([System.Guid]::NewGuid().ToString()))
+            try
+            {
+                $row = [PSCustomObject]@{ Subject = 'Array'; ServiceInstances = @('inst A', 'inst B') }
+                $file = ConvertFrom-XurrentKnowledgeArticle -InputObject $row -Path $dir.FullName
+                Get-Content -Path $file.FullName -Raw | Should -Match '(?m)^\*\*Service Instances:\*\*\r?\n- inst A\r?\n- inst B\r?$'
+            }
+            finally
+            {
+                Remove-Item -Path $dir.FullName -Recurse -Force
+            }
+        }
+    }
 }

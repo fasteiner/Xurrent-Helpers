@@ -102,4 +102,50 @@ Describe 'Import-XurrentKnowledgeArticle' {
             (Get-ChildItem $script:whatIfDir.FullName).Count | Should -Be 0
         }
     }
+
+    Context 'When an article has several service instances' {
+        BeforeAll {
+            $script:multiDir = New-Item -ItemType Directory -Path (Join-Path ([System.IO.Path]::GetTempPath()) ([System.Guid]::NewGuid().ToString()))
+            $script:multiCsv = Join-Path $script:multiDir.FullName 'export.csv'
+            $script:multiOut = Join-Path $script:multiDir.FullName 'import.csv'
+            $rows = @(
+                [PSCustomObject]@{
+                    ID = '1'; Source = '4me'; 'Source ID' = ''; Status = 'work_in_progress'
+                    Service = 'my service'; 'Service Instances' = "my service for Customer A`nmy service for Customer B"
+                    Subject = 'Two Instances'; Description = 'd'; Instructions = 'i'; Keywords = 'k'; Template = ''
+                }
+                [PSCustomObject]@{
+                    ID = '2'; Source = '4me'; 'Source ID' = ''; Status = 'work_in_progress'
+                    Service = 'my service'; 'Service Instances' = 'my service for Customer A'
+                    Subject = 'One Instance'; Description = 'd'; Instructions = 'i'; Keywords = 'k'; Template = ''
+                }
+            )
+            $rows | Export-Csv -Path $script:multiCsv -NoTypeInformation -Encoding UTF8
+            Import-XurrentKnowledgeArticle -CsvPath $script:multiCsv -OutputFolder $script:multiDir.FullName | Out-Null
+            Export-XurrentKnowledgeArticle -Folder $script:multiDir.FullName -Service 'other' -ServiceInstances 'other' -EnvFile (Join-Path $script:multiDir.FullName 'none.env') -OutputPath $script:multiOut
+        }
+
+        AfterAll {
+            Remove-Item -Path $script:multiDir.FullName -Recurse -Force -ErrorAction SilentlyContinue
+        }
+
+        It 'Should keep every column of <Subject> unchanged through import and export' -ForEach @(
+            @{ Subject = 'Two Instances' }
+            @{ Subject = 'One Instance' }
+        ) {
+            $before = Import-Csv -Path $script:multiCsv -Encoding UTF8 | Where-Object Subject -EQ $Subject
+            $after = Import-Csv -Path $script:multiOut -Encoding UTF8 | Where-Object Subject -EQ $Subject
+            foreach ($column in $before.PSObject.Properties.Name)
+            {
+                $after.$column | Should -BeExactly $before.$column -Because "column '$column' must survive the round trip"
+            }
+        }
+
+        It 'Should write several instances as a Markdown list and a single one on the line' {
+            $two = Get-Content -Path (Join-Path $script:multiDir.FullName 'Two InstancesKnowledgeArticle.md') -Raw
+            $two | Should -Match '(?m)^\*\*Service Instances:\*\*\r?\n- my service for Customer A\r?\n- my service for Customer B\r?\n\r?\n\*\*Keywords:\*\*'
+            $one = Get-Content -Path (Join-Path $script:multiDir.FullName 'One InstanceKnowledgeArticle.md') -Raw
+            $one | Should -Match '(?m)^\*\*Service Instances:\*\* my service for Customer A\r?$'
+        }
+    }
 }
