@@ -11,6 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ConvertFrom-XurrentPseudonymized`: Replaces the placeholders from a mapping file with the real values again, in files (`-Path`, default `<name>.restored.<ext>`) or strings (`-Text`, also from the pipeline, e.g. `Get-Content`). CSV files are restored field by field, so values with commas, quotes or line breaks give back the original export; other files are restored as text with their line endings unchanged. Placeholders only match as a whole (`Person-001` not inside `Person-0010`), and a restored value is never replaced again.
 - `.gitignore`: `*.mapping.csv`, because pseudonymization mappings contain the real values.
 
+## [0.8.0] - 2026-10-23
+
+### Added
+
+- `ConvertTo-XurrentCrossEnvironmentImport`: Prepares Xurrent CSV exports from one environment (e.g. QA) for import into another (e.g. Production). For every row with an `ID`, the value is moved to `Source ID` and `ID` is emptied, so the import creates new records instead of updating the records with that ID, and the original ID stays traceable. Rows without an `ID` stay untouched, so a second run keeps the `Source ID`; a different existing `Source ID` is overwritten with a warning. Files are selected by name (`-Path`, also from the pipeline) or by download time (`-LastHours` in `-Folder`, by default the last hour in the Downloads folder) and overwritten in place as UTF-8 without BOM, with column order and multi-line values unchanged. Supports `-WhatIf` / `-Confirm` and returns one object per file with `File`, `Moved` and `Status`. Closes #16.
+
 ## [0.7.1] - 2026-09-13
 
 ### Fixed
