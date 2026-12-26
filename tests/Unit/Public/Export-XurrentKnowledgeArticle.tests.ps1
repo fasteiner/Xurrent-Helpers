@@ -36,7 +36,7 @@ Describe 'Export-XurrentKnowledgeArticle' {
         It 'Should write one row per article' {
             Export-XurrentKnowledgeArticle -Folder $script:tempDir.FullName -Service 'svc' -ServiceInstances 'inst' -OutputPath $script:outputCsv
             $rows = Import-Csv -Path $script:outputCsv
-            $rows.Count | Should -Be 1
+            @($rows).Count | Should -Be 1
         }
 
         It 'Should write the correct Subject' {
