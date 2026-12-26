@@ -17,6 +17,8 @@ Describe 'Unprotect-MappingValue' {
         @{ Name = 'commas, quotes and line breaks'; Value = "Example, `"Ada`"`r`nsecond line" }
         @{ Name = 'non-ASCII characters'; Value = "J$([char]0x00F6)rg $([char]0x0141)" }
         @{ Name = 'an empty value'; Value = '' }
+        @{ Name = '70,000 characters'; Value = 'x' * 70000 }
+        @{ Name = 'a character pair across two parts'; Value = ('x' * 32767) + [char]::ConvertFromUtf32(0x1F600) + 'y' }
     ) {
         & (Get-Module $script:dscModuleName) { Unprotect-MappingValue -Value (Protect-MappingValue -Value $args[0]) } $Value | Should -BeExactly $Value
     }

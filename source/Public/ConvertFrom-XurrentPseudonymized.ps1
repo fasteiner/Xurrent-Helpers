@@ -41,9 +41,13 @@ function ConvertFrom-XurrentPseudonymized
         each input file. A folder (an existing one, or a path ending with a directory separator)
         receives that name for each input; a file path is only allowed for a single input file.
 
+        .PARAMETER Delimiter
+        Character that separates the columns in CSV files, by default a comma. Use the one the
+        file was pseudonymized with. The restored file uses the same character.
+
         .OUTPUTS
         [PSCustomObject] With -Path, one object per file with Path, OutputPath, Replaced (number
-        of replaced placeholders) and Status (Restored or Skipped).
+        of replaced placeholders), Status (Restored or Skipped) and Reason (why it was skipped).
         [string] With -Text, the restored strings.
 
         .EXAMPLE
@@ -85,7 +89,11 @@ function ConvertFrom-XurrentPseudonymized
 
         [Parameter(ParameterSetName = 'Path')]
         [string]
-        $OutputPath
+        $OutputPath,
+
+        [Parameter(ParameterSetName = 'Path')]
+        [char]
+        $Delimiter = ','
     )
 
     begin
@@ -93,7 +101,7 @@ function ConvertFrom-XurrentPseudonymized
         $resolvedMapping = $PSCmdlet.GetUnresolvedProviderPathFromPSPath($MappingPath)
         if (-not (Test-Path -LiteralPath $resolvedMapping -PathType Leaf))
         {
-            throw "Mapping file not found: $resolvedMapping"
+            throw "Mapping file not found: $resolvedMapping. Its path is shown as MappingPath in the output of ConvertTo-XurrentPseudonymized."
         }
         $byPlaceholder = (Import-PseudonymMapping -Path $resolvedMapping).ByPlaceholder
 
@@ -130,11 +138,11 @@ function ConvertFrom-XurrentPseudonymized
             $fullPath = $PSCmdlet.GetUnresolvedProviderPathFromPSPath($name)
             if (Test-Path -LiteralPath $fullPath -PathType Leaf)
             {
-                $files.Add($fullPath)
+                if (-not $files.Contains($fullPath)) { $files.Add($fullPath) }
             }
             else
             {
-                Write-Warning "File not found: $fullPath"
+                Write-Warning "File not found: $fullPath, skipped"
             }
         }
     }
@@ -159,21 +167,39 @@ function ConvertFrom-XurrentPseudonymized
             }
         }
 
-        $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
-        foreach ($file in $files)
-        {
-            $extension = [System.IO.Path]::GetExtension($file)
-            $baseName = [System.IO.Path]::GetFileNameWithoutExtension($file) -replace '\.pseudonymized$', ''
-            $fileName = "$baseName.restored$extension"
-            $target = if ($outputFolder) { [System.IO.Path]::Combine($outputFolder, $fileName) }
-            elseif ($OutputPath) { $resolvedOutput }
-            else { [System.IO.Path]::Combine([System.IO.Path]::GetDirectoryName($file), $fileName) }
+        $targets = @(foreach ($file in $files)
+            {
+                $extension = [System.IO.Path]::GetExtension($file)
+                $baseName = [System.IO.Path]::GetFileNameWithoutExtension($file) -replace '\.pseudonymized$', ''
+                $fileName = "$baseName.restored$extension"
+                $target = if ($outputFolder) { [System.IO.Path]::Combine($outputFolder, $fileName) }
+                elseif ($OutputPath) { $resolvedOutput }
+                else { [System.IO.Path]::Combine([System.IO.Path]::GetDirectoryName($file), $fileName) }
 
-            if ($target -eq $file) { throw "OutputPath must not be the input file: $file" }
+                if ($target -eq $file) { throw "OutputPath must not be the input file: $file" }
+                [PSCustomObject]@{ Path = $file; OutputPath = $target }
+            })
+        Assert-UniqueOutputPath -Target $targets
+
+        $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+        foreach ($item in $targets)
+        {
+            $file = $item.Path
+            $target = $item.OutputPath
+            $extension = [System.IO.Path]::GetExtension($file)
 
             $counter.Replaced = 0
             $rows = @()
-            if ($extension -eq '.csv') { $rows = @(Import-Csv -LiteralPath $file -Encoding UTF8) }
+            if ($extension -eq '.csv') { $rows = @(Import-Csv -LiteralPath $file -Encoding UTF8 -Delimiter $Delimiter) }
+
+            $reason = if ($rows.Count -gt 0) { Get-CsvDelimiterProblem -Header $rows[0].PSObject.Properties.Name -Delimiter $Delimiter }
+            if ($reason)
+            {
+                # Read with the wrong character, values after a comma would be lost.
+                Write-Warning "Nothing written for ${file}: $reason"
+                [PSCustomObject]@{ Path = $file; OutputPath = $target; Replaced = 0; Status = 'Skipped'; Reason = $reason }
+                continue
+            }
 
             if ($rows.Count -gt 0)
             {
@@ -189,7 +215,7 @@ function ConvertFrom-XurrentPseudonymized
                         }
                     }
                 }
-                $lines = $rows | ConvertTo-Csv -NoTypeInformation
+                $lines = $rows | ConvertTo-Csv -NoTypeInformation -Delimiter $Delimiter
             }
             else
             {
@@ -197,7 +223,13 @@ function ConvertFrom-XurrentPseudonymized
                 $content = $regex.Replace([System.IO.File]::ReadAllText($file, [System.Text.Encoding]::UTF8), $evaluator)
             }
 
+            if ($counter.Replaced -eq 0)
+            {
+                Write-Warning "No placeholder of this mapping found in $file. Check that -MappingPath is the mapping this file was created with."
+            }
+
             $status = 'Skipped'
+            $reason = 'Not written (-WhatIf, or declined)'
             if ($PSCmdlet.ShouldProcess($target, 'Write restored file'))
             {
                 [void][System.IO.Directory]::CreateDirectory([System.IO.Path]::GetDirectoryName($target))
@@ -210,6 +242,7 @@ function ConvertFrom-XurrentPseudonymized
                     [System.IO.File]::WriteAllText($target, $content, $utf8NoBom)
                 }
                 $status = 'Restored'
+                $reason = ''
             }
 
             [PSCustomObject]@{
@@ -217,6 +250,7 @@ function ConvertFrom-XurrentPseudonymized
                 OutputPath = $target
                 Replaced   = $counter.Replaced
                 Status     = $status
+                Reason     = $reason
             }
         }
     }

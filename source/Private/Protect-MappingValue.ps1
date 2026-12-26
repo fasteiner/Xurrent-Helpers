@@ -8,7 +8,8 @@ function Protect-MappingValue
         Returns the value encrypted with the Windows Data Protection API (DPAPI) through
         ConvertFrom-SecureString, so only the same account on the same computer can read it.
         Call it only when Test-MappingProtection returns $true: other systems do not encrypt.
-        An empty value stays empty.
+        An empty value stays empty. A SecureString holds 65,536 characters at most, so a longer
+        value is encrypted in parts, joined with dots.
 
         .PARAMETER Value
         The real value to encrypt.
@@ -28,5 +29,11 @@ function Protect-MappingValue
 
     if ($Value -eq '') { return '' }
     # NetworkCredential turns text into a SecureString and back without ConvertTo-SecureString -AsPlainText.
-    [System.Net.NetworkCredential]::new('', $Value).SecurePassword | ConvertFrom-SecureString -ErrorAction Stop
+    $partLength = 32768
+    $parts = for ($start = 0; $start -lt $Value.Length; $start += $partLength)
+    {
+        $part = $Value.Substring($start, [System.Math]::Min($partLength, $Value.Length - $start))
+        [System.Net.NetworkCredential]::new('', $part).SecurePassword | ConvertFrom-SecureString -ErrorAction Stop
+    }
+    $parts -join '.'
 }

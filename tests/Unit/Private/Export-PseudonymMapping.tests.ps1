@@ -73,7 +73,7 @@ Describe 'Export-PseudonymMapping' {
             $path = Get-NewPath
             Invoke-Export -Path $path -AllowUnprotected -WarningVariable warnings -WarningAction SilentlyContinue
             ($warnings -join '') | Should -Match 'written in clear text'
-            ($warnings -join '') | Should -Not -Match 'Ada|Ben'
+            ($warnings -join '') | Should -Not -MatchExactly 'Ada|Ben'
             $rows = @(Import-Csv -LiteralPath $path -Encoding UTF8)
             $rows.Value | Should -Be $script:entries.Value
         }

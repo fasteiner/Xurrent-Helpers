@@ -235,4 +235,25 @@ Describe 'ConvertFrom-XurrentPseudonymized' {
             Get-ChildItem -LiteralPath $folder | ForEach-Object Name | Sort-Object | Should -Be @('foreign.mapping.csv', 'result.txt')
         }
     }
+
+    Context 'When the mapping does not fit the file' {
+        It 'Should warn when no placeholder of the mapping is in the file' {
+            $folder = Join-Path $TestDrive ([System.Guid]::NewGuid().ToString())
+            $mapping = New-MappingFixture -Folder $folder
+            $file = New-TextFixture -Folder $folder -Name 'other.txt' -Text 'Person-999'
+            $result = ConvertFrom-XurrentPseudonymized -Path $file.FullName -MappingPath $mapping.FullName -WarningVariable warnings -WarningAction SilentlyContinue
+            $result.Replaced | Should -Be 0
+            $warnings[0] | Should -Match 'No placeholder of this mapping found in .*other\.txt\. Check that -MappingPath is the mapping this file was created with\.'
+        }
+
+        It 'Should throw before writing when two files would be restored to one output file' {
+            $folder = Join-Path $TestDrive ([System.Guid]::NewGuid().ToString())
+            $mapping = New-MappingFixture -Folder $folder
+            $one = New-TextFixture -Folder (Join-Path $folder 'one') -Name 'a.txt' -Text 'Person-001'
+            $two = New-TextFixture -Folder (Join-Path $folder 'two') -Name 'a.txt' -Text 'Person-002'
+            $output = (Join-Path $folder 'out') + [System.IO.Path]::DirectorySeparatorChar
+            { ConvertFrom-XurrentPseudonymized -Path $one.FullName, $two.FullName -MappingPath $mapping.FullName -OutputPath $output } | Should -Throw '*Nothing was written*'
+            Test-Path -LiteralPath $output | Should -BeFalse
+        }
+    }
 }

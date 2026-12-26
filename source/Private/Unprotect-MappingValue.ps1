@@ -26,5 +26,9 @@ function Unprotect-MappingValue
     )
 
     if ($Value -eq '') { return '' }
-    [System.Net.NetworkCredential]::new('', (ConvertTo-SecureString -String $Value -ErrorAction Stop)).Password
+    $parts = foreach ($part in $Value.Split('.'))
+    {
+        [System.Net.NetworkCredential]::new('', (ConvertTo-SecureString -String $part -ErrorAction Stop)).Password
+    }
+    -join $parts
 }

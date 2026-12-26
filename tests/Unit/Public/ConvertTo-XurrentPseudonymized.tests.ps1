@@ -166,7 +166,7 @@ Describe 'ConvertTo-XurrentPseudonymized' {
 
         It 'Should accept FileInfo objects from the pipeline and return one result per file' {
             $script:result.Count | Should -Be 2
-            $script:result.Status | Should -Be @('Pseudonymized', 'Pseudonymized')
+            $script:result.Status | Should -Be @('Pseudonymized', 'PartlyPseudonymized')
         }
 
         It 'Should give the same value the same placeholder across files' {
@@ -390,6 +390,95 @@ Describe 'ConvertTo-XurrentPseudonymized' {
             $result = ConvertTo-XurrentPseudonymized -Path $file.FullName -ColumnType $script:types -AllowUnprotectedMapping -WarningVariable warnings -WarningAction SilentlyContinue
             ($warnings -join '') | Should -Match 'written in clear text'
             [System.IO.File]::ReadAllText($result.MappingPath) | Should -Match 'Ada Example'
+        }
+    }
+
+    Context 'When columns are missing in the file' {
+        It 'Should write nothing and name the existing columns when none is found: <Name>' -ForEach @(
+            @{ Name = 'misspelled'; Header = '"Subject","Requested by"'; Column = 'Requestd by'; Reason = "*None of the columns was found. The file has: 'Subject', 'Requested by'" }
+            @{ Name = 'space at the end of the name in the file'; Header = '"Subject","Requested by "'; Column = 'Requested by'; Reason = "*The file has: 'Subject', 'Requested by '" }
+        ) {
+            $file = New-CsvFixture -Line @($Header, '"VPN","Ada Example"')
+            $result = ConvertTo-XurrentPseudonymized -Path $file.FullName -Column $Column -WarningVariable warnings -WarningAction SilentlyContinue
+            $result.Status | Should -BeExactly 'Skipped'
+            $result.Reason | Should -BeLike $Reason
+            $result.MissingColumns | Should -Be $Column
+            ($warnings -join '') | Should -Match 'Nothing written for '
+            ($warnings -join '') | Should -Not -MatchExactly 'Ada'
+            Get-ChildItem -LiteralPath $file.DirectoryName | ForEach-Object Name | Should -Be 'export.csv'
+        }
+
+        It 'Should write the file with its own status and the missing columns when some are found' {
+            $file = New-CsvFixture
+            $result = ConvertTo-XurrentPseudonymized -Path $file.FullName -Column 'Requested by', 'Requestd for' -WarningVariable warnings -WarningAction SilentlyContinue
+            $result.Status | Should -BeExactly 'PartlyPseudonymized'
+            $result.MissingColumns | Should -Be 'Requestd for'
+            $result.Reason | Should -BeNullOrEmpty
+            $warnings[0] | Should -Match "Column 'Requestd for' not found in .* The file has: 'Number', 'Subject'"
+            Test-Path -LiteralPath $result.OutputPath | Should -BeTrue
+        }
+
+        It 'Should still write the other files of the call' {
+            $folder = Join-Path $TestDrive ([System.Guid]::NewGuid().ToString())
+            $null = New-CsvFixture -Folder $folder -Name 'a.csv' -Line @('"Other"', '"x"')
+            $null = New-CsvFixture -Folder $folder -Name 'b.csv'
+            $result = @(ConvertTo-XurrentPseudonymized -Path (Join-Path $folder 'a.csv'), (Join-Path $folder 'b.csv') -Column 'Requested by')
+            $result.Status | Should -Be @('Skipped', 'Pseudonymized')
+            Test-Path -LiteralPath (Join-Path $folder 'a.pseudonymized.csv') | Should -BeFalse
+        }
+    }
+
+    Context 'When the file is separated by semicolons' {
+        BeforeAll {
+            $script:semicolonLines = @('"Subject";"Requested by"', '"VPN, down";"Ada Example"')
+        }
+
+        It 'Should write nothing and name the reason and -Delimiter' {
+            $file = New-CsvFixture -Line $script:semicolonLines
+            $result = ConvertTo-XurrentPseudonymized -Path $file.FullName -Column 'Requested by'
+            $result.Status | Should -BeExactly 'Skipped'
+            $result.Reason | Should -BeExactly "The file is separated by semicolons. Use -Delimiter ';'"
+            Get-ChildItem -LiteralPath $file.DirectoryName | ForEach-Object Name | Should -Be 'export.csv'
+        }
+
+        It 'Should pseudonymize and restore it with -Delimiter, keeping the semicolons' {
+            $file = New-CsvFixture -Line $script:semicolonLines
+            $result = ConvertTo-XurrentPseudonymized -Path $file.FullName -Column 'Requested by' -Delimiter ';'
+            $result.Status | Should -BeExactly 'Pseudonymized'
+            [System.IO.File]::ReadAllLines($result.OutputPath) | Should -Be @('"Subject";"Requested by"', '"VPN, down";"Text-001"')
+
+            $skipped = ConvertFrom-XurrentPseudonymized -Path $result.OutputPath -MappingPath $result.MappingPath -WarningAction SilentlyContinue
+            $skipped.Status | Should -BeExactly 'Skipped'
+            $skipped.Reason | Should -Match "Use -Delimiter ';'"
+            Test-Path -LiteralPath $skipped.OutputPath | Should -BeFalse
+
+            $restored = ConvertFrom-XurrentPseudonymized -Path $result.OutputPath -MappingPath $result.MappingPath -Delimiter ';'
+            [System.IO.File]::ReadAllLines($restored.OutputPath) | Should -Be $script:semicolonLines
+        }
+    }
+
+    Context 'When input files share a name' {
+        It 'Should throw before writing anything when both would go to one output file' {
+            $one = New-CsvFixture
+            $two = New-CsvFixture
+            $output = Join-Path $TestDrive ([System.Guid]::NewGuid().ToString())
+            { ConvertTo-XurrentPseudonymized -Path $one.FullName, $two.FullName -ColumnType $script:types -OutputPath ($output + [System.IO.Path]::DirectorySeparatorChar) } |
+                Should -Throw '*Nothing was written*would both be written to*-OutputPath*'
+            Test-Path -LiteralPath $output | Should -BeFalse
+        }
+
+        It 'Should take a file that is listed twice once' {
+            $file = New-CsvFixture
+            @(ConvertTo-XurrentPseudonymized -Path $file.FullName, $file.FullName -ColumnType $script:types).Count | Should -Be 1
+        }
+    }
+
+    Context 'When a value is very long' {
+        It 'Should pseudonymize and restore 70,000 characters' {
+            $long = 'Ada ' * 17500
+            $file = New-CsvFixture -Line @('"Note"', "`"$long`"")
+            $result = ConvertTo-XurrentPseudonymized -Path $file.FullName -Column 'Note'
+            'Text-001' | ConvertFrom-XurrentPseudonymized -MappingPath $result.MappingPath | Should -BeExactly $long
         }
     }
 }

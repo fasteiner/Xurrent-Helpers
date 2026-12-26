@@ -53,7 +53,7 @@ function Import-PseudonymMapping
             # Other systems would turn the encrypted text into garbage instead of failing.
             if ($isProtected -and -not (Test-MappingProtection))
             {
-                throw "The mapping is encrypted for a Windows account and can only be read by that account on its computer: $Path"
+                throw "The mapping is encrypted for a Windows account and can only be read by that account on its computer: $Path. Run the command there."
             }
         }
 
@@ -62,7 +62,7 @@ function Import-PseudonymMapping
             if ([string]::IsNullOrEmpty($row.Placeholder)) { continue }
             if ($byPlaceholder.ContainsKey($row.Placeholder))
             {
-                throw "Placeholder '$($row.Placeholder)' is listed more than once in $Path"
+                throw "Placeholder '$($row.Placeholder)' is listed more than once in $Path. Keep only the correct line, or use a backup of the file."
             }
 
             $value = $row.Value
@@ -74,7 +74,7 @@ function Import-PseudonymMapping
                 }
                 catch
                 {
-                    throw "The mapping cannot be decrypted. It was encrypted by another Windows account or on another computer, or the file is damaged: $Path"
+                    throw "The mapping cannot be decrypted. It was encrypted by another Windows account or on another computer, or the file is damaged: $Path. Restore with the account and computer that wrote it. To pseudonymize again, choose a new -MappingPath."
                 }
             }
 

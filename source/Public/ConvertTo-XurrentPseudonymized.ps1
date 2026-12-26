@@ -37,7 +37,8 @@ function ConvertTo-XurrentPseudonymized
         .PARAMETER Column
         Names of the columns whose values are replaced, for example 'Requested by'. Columns
         named in ColumnType are included as well. Column names are matched case-insensitively;
-        a column that a file does not have is reported as a warning.
+        a column that a file does not have is reported as a warning and in MissingColumns. A
+        file with none of the columns is skipped: nothing is written for it.
 
         .PARAMETER ColumnType
         Placeholder type per column, as a hashtable of column name to Name, Email, IP or Text:
@@ -58,11 +59,18 @@ function ConvertTo-XurrentPseudonymized
         File or folder for the pseudonymized CSV. Defaults to <name>.pseudonymized.csv next to
         each input file. A folder (an existing one, or a path ending with a directory separator)
         receives <name>.pseudonymized.csv for each input; a file path is only allowed for a
-        single input file and must differ from it.
+        single input file and must differ from it. Two inputs with the same name cannot go to
+        one folder in one call.
+
+        .PARAMETER Delimiter
+        Character that separates the columns in the input files, by default a comma. Use ';' for
+        files saved by Excel with German regional settings. The output uses the same character.
 
         .OUTPUTS
         [PSCustomObject] One object per input file with Path, OutputPath, MappingPath, Rows,
-        Replaced (number of replaced values) and Status (Pseudonymized, Skipped or NoRows).
+        Replaced (number of replaced values), Status, MissingColumns and Reason. Status is
+        Pseudonymized, PartlyPseudonymized (written, but MissingColumns were not found, so check
+        the file for real values), Skipped (nothing written, see Reason) or NoRows.
 
         .EXAMPLE
         ConvertTo-XurrentPseudonymized -Path .\requests.csv -ColumnType @{ 'Requested by' = 'Name'; 'Requested for' = 'Name' }
@@ -106,6 +114,10 @@ function ConvertTo-XurrentPseudonymized
         $OutputPath,
 
         [Parameter()]
+        [char]
+        $Delimiter = ',',
+
+        [Parameter()]
         [switch]
         $AllowUnprotectedMapping
     )
@@ -145,11 +157,11 @@ function ConvertTo-XurrentPseudonymized
             $fullPath = $PSCmdlet.GetUnresolvedProviderPathFromPSPath($name)
             if (Test-Path -LiteralPath $fullPath -PathType Leaf)
             {
-                $files.Add($fullPath)
+                if (-not $files.Contains($fullPath)) { $files.Add($fullPath) }
             }
             else
             {
-                Write-Warning "File not found: $fullPath"
+                Write-Warning "File not found: $fullPath, skipped"
             }
         }
     }
@@ -182,8 +194,9 @@ function ConvertTo-XurrentPseudonymized
                 else { [System.IO.Path]::Combine([System.IO.Path]::GetDirectoryName($file), $fileName) }
 
                 if ($target -eq $file) { throw "OutputPath must not be the input file: $file" }
-                [PSCustomObject]@{ Path = $file; OutputPath = $target; Rows = $null; Replaced = 0 }
+                [PSCustomObject]@{ Path = $file; OutputPath = $target; Rows = $null; Replaced = 0; Status = 'NoRows'; MissingColumns = @(); Reason = '' }
             })
+        Assert-UniqueOutputPath -Target $targets
 
         $resolvedMapping = if ($MappingPath) { $PSCmdlet.GetUnresolvedProviderPathFromPSPath($MappingPath) }
         else { [System.IO.Path]::Combine([System.IO.Path]::GetDirectoryName($targets[0].OutputPath), 'pseudonymization.mapping.csv') }
@@ -200,17 +213,31 @@ function ConvertTo-XurrentPseudonymized
 
         foreach ($target in $targets)
         {
-            $rows = @(Import-Csv -LiteralPath $target.Path -Encoding UTF8)
+            $rows = @(Import-Csv -LiteralPath $target.Path -Encoding UTF8 -Delimiter $Delimiter)
             if ($rows.Count -eq 0)
             {
+                $target.Reason = 'The file has no rows'
                 Write-Warning "No rows to pseudonymize in $($target.Path)"
                 continue
             }
 
             $headers = @($rows[0].PSObject.Properties.Name)
-            foreach ($name in $selected)
+            $target.MissingColumns = @($selected | Where-Object { $headers -notcontains $_ })
+            if ($target.MissingColumns.Count -eq $selected.Count)
             {
-                if ($headers -notcontains $name) { Write-Warning "Column '$name' not found in $($target.Path)" }
+                # Written unchanged, the file would pass for pseudonymized with every real value in it.
+                $target.Status = 'Skipped'
+                $target.Reason = Get-CsvDelimiterProblem -Header $headers -Delimiter $Delimiter
+                if (-not $target.Reason)
+                {
+                    $target.Reason = "None of the columns was found. The file has: '$($headers -join "', '")'"
+                }
+                Write-Warning "Nothing written for $($target.Path): $($target.Reason)"
+                continue
+            }
+            foreach ($name in $target.MissingColumns)
+            {
+                Write-Warning "Column '$name' not found in $($target.Path). The file has: '$($headers -join "', '")'"
             }
 
             $replaced = 0
@@ -265,10 +292,10 @@ function ConvertTo-XurrentPseudonymized
         $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
         foreach ($target in $targets)
         {
-            $status = 'NoRows'
             if ($null -ne $target.Rows)
             {
-                $status = 'Skipped'
+                $target.Status = 'Skipped'
+                $target.Reason = 'Not written (-WhatIf, or declined)'
                 if ($PSCmdlet.ShouldProcess($target.OutputPath, "Write pseudonymized CSV (mapping: $resolvedMapping)"))
                 {
                     # The mapping is saved before the first output file, so no file with
@@ -283,19 +310,22 @@ function ConvertTo-XurrentPseudonymized
                     # BOM-less UTF-8, as Xurrent rejects a leading BOM and Windows PowerShell 5.1
                     # has no BOM-less option for Export-Csv -Encoding.
                     [void][System.IO.Directory]::CreateDirectory([System.IO.Path]::GetDirectoryName($target.OutputPath))
-                    $csvLines = $target.Rows | ConvertTo-Csv -NoTypeInformation
+                    $csvLines = $target.Rows | ConvertTo-Csv -NoTypeInformation -Delimiter $Delimiter
                     [System.IO.File]::WriteAllLines($target.OutputPath, $csvLines, $utf8NoBom)
-                    $status = 'Pseudonymized'
+                    $target.Status = if ($target.MissingColumns.Count -gt 0) { 'PartlyPseudonymized' } else { 'Pseudonymized' }
+                    $target.Reason = ''
                 }
             }
 
             [PSCustomObject]@{
-                Path        = $target.Path
-                OutputPath  = $target.OutputPath
-                MappingPath = $resolvedMapping
-                Rows        = if ($null -ne $target.Rows) { $target.Rows.Count } else { 0 }
-                Replaced    = $target.Replaced
-                Status      = $status
+                Path           = $target.Path
+                OutputPath     = $target.OutputPath
+                MappingPath    = $resolvedMapping
+                Rows           = if ($null -ne $target.Rows) { $target.Rows.Count } else { 0 }
+                Replaced       = $target.Replaced
+                Status         = $target.Status
+                MissingColumns = $target.MissingColumns
+                Reason         = $target.Reason
             }
         }
     }
