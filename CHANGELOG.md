@@ -5,6 +5,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `ConvertTo-XurrentKnowledgeArticle` / `Export-XurrentKnowledgeArticle -Folder`: An article linked to several service instances kept only the first one, so importing the CSV into Xurrent removed the others. All instances are now read and written to the `Service Instances` column separated by line breaks, as in the Xurrent export. Markdown files written by earlier versions (one instance per line) are read as well. Closes #20.
+
+### Changed
+
+- `ConvertFrom-XurrentKnowledgeArticle` / `Import-XurrentKnowledgeArticle`: Several service instances are written as a Markdown list below `**Service Instances:**`. A single one stays on the line.
+- `ConvertTo-XurrentKnowledgeArticle` / `Export-XurrentKnowledgeArticle`: `-ServiceInstances` accepts several names, and so does the `.env` file: `SERVICE_INSTANCES='name A','name B'`. A value that cannot be read gives a warning instead of being ignored silently.
+
 ## [0.9.0] - 2026-12-26
 
 ### Added

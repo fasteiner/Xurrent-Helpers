@@ -557,4 +557,46 @@ Instructions for the empty instances article.
             Test-Path $script:whatIfOutput | Should -Be $false
         }
     }
+
+    Context 'When several service instances are the fallback' {
+        BeforeAll {
+            $script:manyDir = New-Item -ItemType Directory -Path (Join-Path ([System.IO.Path]::GetTempPath()) ([System.Guid]::NewGuid().ToString()))
+            $script:manyEnv = Join-Path $script:manyDir.FullName '.env'
+            $script:manyOutput = Join-Path $script:manyDir.FullName 'out.csv'
+            Set-Content -Path (Join-Path $script:manyDir.FullName 'AKnowledgeArticle.md') -Value "# A`n`n## Description`nd" -Encoding UTF8
+        }
+
+        AfterAll {
+            Remove-Item -Path $script:manyDir.FullName -Recurse -Force -ErrorAction SilentlyContinue
+        }
+
+        It 'Should read <Line> from the .env file as <Expected>' -ForEach @(
+            @{ Line = "SERVICE_INSTANCES='inst A','inst B'"; Expected = "inst A`ninst B" }
+            @{ Line = "SERVICE_INSTANCES = 'inst A, Vienna' , 'inst B' "; Expected = "inst A, Vienna`ninst B" }
+            @{ Line = 'SERVICE_INSTANCES=inst A, inst B'; Expected = 'inst A, inst B' }
+        ) {
+            Set-Content -Path $script:manyEnv -Value "SERVICE=svc`n$Line" -Encoding UTF8
+            Export-XurrentKnowledgeArticle -Folder $script:manyDir.FullName -EnvFile $script:manyEnv -OutputPath $script:manyOutput
+            (Import-Csv -Path $script:manyOutput -Encoding UTF8).'Service Instances' | Should -BeExactly $Expected
+        }
+
+        It 'Should warn, naming the way to write it, when <Line> cannot be read' -ForEach @(
+            @{ Line = 'SERVICE_INSTANCES="inst A","inst B"' }
+            @{ Line = "SERVICE_INSTANCES='inst A','Ada's inst'" }
+        ) {
+            Set-Content -Path $script:manyEnv -Value "SERVICE=svc`n$Line" -Encoding UTF8
+            Export-XurrentKnowledgeArticle -Folder $script:manyDir.FullName -EnvFile $script:manyEnv -OutputPath $script:manyOutput -WarningVariable warnings -WarningAction SilentlyContinue
+            (($warnings | ForEach-Object Message) -join "`n") | Should -Match "SERVICE_INSTANCES in .* could not be read\. Write several names as 'name A','name B'\. For a name with an apostrophe, use -ServiceInstances"
+            (Import-Csv -Path $script:manyOutput -Encoding UTF8).'Service Instances' | Should -BeNullOrEmpty
+
+            Export-XurrentKnowledgeArticle -Folder $script:manyDir.FullName -ServiceInstances 'inst A' -EnvFile $script:manyEnv -OutputPath $script:manyOutput -WarningVariable warnings -WarningAction SilentlyContinue
+            $warnings.Count | Should -Be 0
+        }
+
+        It 'Should prefer several names from the parameter over the .env file' {
+            Set-Content -Path $script:manyEnv -Value "SERVICE_INSTANCES='env A','env B'" -Encoding UTF8
+            Export-XurrentKnowledgeArticle -Folder $script:manyDir.FullName -Service 'svc' -ServiceInstances 'inst A', 'inst B' -EnvFile $script:manyEnv -OutputPath $script:manyOutput
+            (Import-Csv -Path $script:manyOutput -Encoding UTF8).'Service Instances' | Should -BeExactly "inst A`ninst B"
+        }
+    }
 }

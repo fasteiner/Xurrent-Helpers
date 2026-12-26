@@ -69,6 +69,12 @@ SERVICE=techwork automator
 SERVICE_INSTANCES=techwork automator for techwork
 ```
 
+Several service instances go in single quotes, separated by commas, in the `.env` file as well as in the parameter:
+
+```ini
+SERVICE_INSTANCES='My Service for Customer A','My Service for Customer B'
+```
+
 ```powershell
 Export-XurrentKnowledgeArticle -Folder .\Articles
 # Reads SERVICE / SERVICE_INSTANCES from .env automatically
@@ -87,6 +93,14 @@ Get-ChildItem -Recurse -Filter '*KnowledgeArticle.md' |
 ```powershell
 Import-XurrentKnowledgeArticle -CsvPath .\export-knowledge_articles.csv -OutputFolder .\Articles
 # Writes one *KnowledgeArticle.md file per row into .\Articles
+```
+
+An article linked to several service instances lists them below the metadata line, and the export writes all of them back:
+
+```markdown
+**Service Instances:**
+- My Service for Customer A
+- My Service for Customer B
 ```
 
 ### Convert a single CSV row to a Markdown file

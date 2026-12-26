@@ -9,7 +9,8 @@ function ConvertFrom-XurrentKnowledgeArticle
         by Import-Csv or ConvertTo-XurrentKnowledgeArticle) and writes a *KnowledgeArticle.md
         file with the correct structure: H1 for Subject, **ID:**, **Service:**,
         **Service Instances:**, and **Keywords:** metadata lines, plus
-        ## Description and ## Instructions sections. Accepts pipeline input for batch processing
+        ## Description and ## Instructions sections. Several service instances (separated by line
+        breaks in the CSV cell) become a Markdown list below **Service Instances:**. Accepts pipeline input for batch processing
         of CSV rows. Invalid filename characters in Subject are replaced with hyphens.
 
         .PARAMETER InputObject
@@ -57,17 +58,27 @@ function ConvertFrom-XurrentKnowledgeArticle
         $serviceInstances = if ($null -ne $InputObject.PSObject.Properties['Service Instances'] -and
                                 $InputObject.PSObject.Properties['Service Instances'].Value)
                             {
-                                [string]$InputObject.'Service Instances'
+                                $InputObject.'Service Instances'
                             }
                             elseif ($null -ne $InputObject.PSObject.Properties['ServiceInstances'] -and
                                     $InputObject.PSObject.Properties['ServiceInstances'].Value)
                             {
-                                [string]$InputObject.ServiceInstances
+                                $InputObject.ServiceInstances
                             }
                             else
                             {
                                 ''
                             }
+        # One instance stays on the metadata line; several become a list, one instance per item.
+        $instanceNames = @(ConvertTo-ServiceInstanceList -Value $serviceInstances)
+        $serviceInstancesText = if ($instanceNames.Count -gt 1)
+                                {
+                                    ($instanceNames | ForEach-Object { "`n- $_" }) -join ''
+                                }
+                                else
+                                {
+                                    " $instanceNames"
+                                }
         $subject      = if ($InputObject.Subject)      { [string]$InputObject.Subject }      else { '' }
         $description  = if ($InputObject.Description)  { [string]$InputObject.Description }  else { '' }
         $instructions = if ($InputObject.Instructions) { [string]$InputObject.Instructions } else { '' }
@@ -88,7 +99,7 @@ function ConvertFrom-XurrentKnowledgeArticle
 
 **Service:** $service
 
-**Service Instances:** $serviceInstances
+**Service Instances:**$serviceInstancesText
 
 **Keywords:** $keywords
 
