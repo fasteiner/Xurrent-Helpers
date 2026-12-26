@@ -72,4 +72,37 @@ Describe 'Import-PseudonymMapping' {
         { Invoke-ImportPseudonymMapping -Path $path } | Should -Throw "*Placeholder 'Person-001' is listed more than once*"
         try { Invoke-ImportPseudonymMapping -Path $path } catch { $_.Exception.Message | Should -Not -Match 'Ada|Ben' }
     }
+
+    Context 'When the values are encrypted' {
+        BeforeAll {
+            $script:encryptedFile = New-MappingFile -Line @('"Placeholder","Type","EncryptedValue"', '"Person-001","Name","x1"', '"Person-002","Name","x2"')
+            Mock -ModuleName $script:dscModuleName -CommandName Test-MappingProtection -MockWith { $true }
+            Mock -ModuleName $script:dscModuleName -CommandName Unprotect-MappingValue -MockWith { "real $Value" }
+        }
+
+        It 'Should return the decrypted values and tell that the file is protected' {
+            $result = Invoke-ImportPseudonymMapping -Path $script:encryptedFile
+            $result.ByPlaceholder['Person-002'] | Should -BeExactly 'real x2'
+            $result.IsProtected | Should -BeTrue
+        }
+
+        It 'Should tell that a mapping in clear text is not protected' {
+            $clear = New-MappingFile -Line @('"Placeholder","Type","Value"', '"Person-001","Name","Ada Example"')
+            (Invoke-ImportPseudonymMapping -Path $clear).IsProtected | Should -BeFalse
+        }
+
+        It 'Should reject the whole file when one value cannot be decrypted, without a value in the message' {
+            Mock -ModuleName $script:dscModuleName -CommandName Unprotect-MappingValue -MockWith { if ($Value -eq 'x2') { throw 'bad x2' } 'real x1' }
+            $result = $null
+            { $script:result = Invoke-ImportPseudonymMapping -Path $script:encryptedFile } | Should -Throw '*another Windows account or on another computer*'
+            try { $result = Invoke-ImportPseudonymMapping -Path $script:encryptedFile } catch { $_.Exception.Message | Should -Not -Match 'x1|x2' }
+            $result | Should -BeNullOrEmpty
+        }
+
+        It 'Should reject the file on a system that cannot decrypt it' {
+            Mock -ModuleName $script:dscModuleName -CommandName Test-MappingProtection -MockWith { $false }
+            { Invoke-ImportPseudonymMapping -Path $script:encryptedFile } | Should -Throw '*encrypted for a Windows account*'
+            Should -Invoke -ModuleName $script:dscModuleName -CommandName Unprotect-MappingValue -Times 0 -Scope It
+        }
+    }
 }

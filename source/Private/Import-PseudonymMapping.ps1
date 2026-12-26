@@ -6,10 +6,12 @@ function Import-PseudonymMapping
 
         .DESCRIPTION
         Reads the mapping CSV written by ConvertTo-XurrentPseudonymized (columns Placeholder,
-        Type and Value) and returns its entries in file order together with two case-sensitive
+        Type and EncryptedValue; Value instead when it is in clear text) and returns its entries in file order together with two case-sensitive
         lookups: real value to placeholder (ByValue) and placeholder to real value
         (ByPlaceholder). A missing file returns empty lookups, so a new mapping can be started.
-        A file without the Placeholder and Value columns, or with a placeholder listed twice,
+        IsProtected tells whether the values in the file were encrypted. An encrypted mapping of
+        another Windows account or computer is rejected as a whole, never read in part.
+        A file without the Placeholder and value columns, or with a placeholder listed twice,
         is rejected because restoring from it would be ambiguous. Error messages never contain
         real values.
 
@@ -35,15 +37,23 @@ function Import-PseudonymMapping
     $byValue = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::Ordinal)
     $byPlaceholder = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::Ordinal)
 
+    $isProtected = $false
+
     if (Test-Path -LiteralPath $Path -PathType Leaf)
     {
         $rows = @(Import-Csv -LiteralPath $Path -Encoding UTF8)
         if ($rows.Count -gt 0)
         {
             $columns = $rows[0].PSObject.Properties.Name
-            if ($columns -notcontains 'Placeholder' -or $columns -notcontains 'Value')
+            $isProtected = $columns -contains 'EncryptedValue'
+            if ($columns -notcontains 'Placeholder' -or -not ($isProtected -or $columns -contains 'Value'))
             {
-                throw "Not a pseudonymization mapping file (columns Placeholder, Type and Value expected): $Path"
+                throw "Not a pseudonymization mapping file (columns Placeholder, Type and EncryptedValue or Value expected): $Path"
+            }
+            # Other systems would turn the encrypted text into garbage instead of failing.
+            if ($isProtected -and -not (Test-MappingProtection))
+            {
+                throw "The mapping is encrypted for a Windows account and can only be read by that account on its computer: $Path"
             }
         }
 
@@ -55,9 +65,22 @@ function Import-PseudonymMapping
                 throw "Placeholder '$($row.Placeholder)' is listed more than once in $Path"
             }
 
-            $byPlaceholder[$row.Placeholder] = $row.Value
-            if (-not $byValue.ContainsKey($row.Value)) { $byValue[$row.Value] = $row.Placeholder }
-            $entries.Add([PSCustomObject]@{ Placeholder = $row.Placeholder; Type = $row.Type; Value = $row.Value })
+            $value = $row.Value
+            if ($isProtected)
+            {
+                try
+                {
+                    $value = Unprotect-MappingValue -Value $row.EncryptedValue
+                }
+                catch
+                {
+                    throw "The mapping cannot be decrypted. It was encrypted by another Windows account or on another computer, or the file is damaged: $Path"
+                }
+            }
+
+            $byPlaceholder[$row.Placeholder] = $value
+            if (-not $byValue.ContainsKey($value)) { $byValue[$value] = $row.Placeholder }
+            $entries.Add([PSCustomObject]@{ Placeholder = $row.Placeholder; Type = $row.Type; Value = $value })
         }
     }
 
@@ -65,5 +88,6 @@ function Import-PseudonymMapping
         Entries       = $entries
         ByValue       = $byValue
         ByPlaceholder = $byPlaceholder
+        IsProtected   = $isProtected
     }
 }

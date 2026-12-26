@@ -30,8 +30,10 @@ function ConvertFrom-XurrentPseudonymized
         Get-Content. Accepts pipeline input; the restored strings are returned.
 
         .PARAMETER MappingPath
-        Mapping file written by ConvertTo-XurrentPseudonymized (columns Placeholder, Type and
-        Value). It must exist; it is only read, never changed.
+        Mapping file written by ConvertTo-XurrentPseudonymized. It must exist; it is only read,
+        never changed. An encrypted mapping can only be read by the Windows account that wrote
+        it, on the same computer; otherwise the cmdlet stops without restoring anything.
+        A mapping in clear text can be read everywhere.
 
         .PARAMETER OutputPath
         File or folder for the restored file. Defaults to the input name with .pseudonymized

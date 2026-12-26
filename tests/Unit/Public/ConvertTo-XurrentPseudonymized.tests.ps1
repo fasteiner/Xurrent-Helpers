@@ -2,6 +2,16 @@ BeforeAll {
     $script:dscModuleName = 'XurrentHelpers'
     Import-Module -Name $script:dscModuleName
 
+    # Only Windows encrypts the mapping; elsewhere it is written in clear text for these tests.
+    $PSDefaultParameterValues = @{ 'ConvertTo-XurrentPseudonymized:AllowUnprotectedMapping' = $true; 'ConvertTo-XurrentPseudonymized:WarningAction' = 'SilentlyContinue' }
+
+    # Returns the entries of a mapping file with the real values, encrypted or not.
+    function Get-MappingEntry
+    {
+        param ([string] $Path)
+        (& (Get-Module $script:dscModuleName) { Import-PseudonymMapping -Path $args[0] } $Path).Entries
+    }
+
     # Synthetic export: names, addresses and IPs are invented (192.0.2.0/24 is a documentation
     # range). Note is not pseudonymized and holds a multi-line value and quotes.
     $script:header = '"Number","Subject","Requested by","Requested for","Requested by email","Organization","IP address","Note"'
@@ -63,7 +73,7 @@ Describe 'ConvertTo-XurrentPseudonymized' {
             $script:outputFile = Join-Path $script:file.DirectoryName 'export.pseudonymized.csv'
             $script:mappingFile = Join-Path $script:file.DirectoryName 'pseudonymization.mapping.csv'
             $script:rows = @(Import-Csv -LiteralPath $script:outputFile -Encoding UTF8)
-            $script:mapping = @(Import-Csv -LiteralPath $script:mappingFile -Encoding UTF8)
+            $script:mapping = @(Get-MappingEntry -Path $script:mappingFile)
         }
 
         It 'Should return one result per file with the paths, counts and status' {
@@ -131,7 +141,7 @@ Describe 'ConvertTo-XurrentPseudonymized' {
             $script:name = "J$([char]0x00FC)rgen Beispiel"
             $script:file = New-CsvFixture -Bom -Line @('"Name","City"', "`"$script:name`",`"Graz`"")
             $script:result = ConvertTo-XurrentPseudonymized -Path $script:file.FullName -ColumnType @{ Name = 'Name' }
-            $script:mapping = @(Import-Csv -LiteralPath $script:result.MappingPath -Encoding UTF8)
+            $script:mapping = @(Get-MappingEntry -Path $script:result.MappingPath)
         }
 
         It 'Should read the first column name without the BOM' {
@@ -151,7 +161,7 @@ Describe 'ConvertTo-XurrentPseudonymized' {
             $null = New-CsvFixture -Folder $script:folder -Name 'b.csv' -Line @('"Requested by","Requested by email"', '"Cleo Test","cleo@example.com"', '"Ada Example","ada@example.com"')
             $script:result = @(Get-ChildItem -LiteralPath $script:folder -Filter '*.csv' | Sort-Object -Property Name | ConvertTo-XurrentPseudonymized -ColumnType $script:types -WarningAction SilentlyContinue)
             $script:second = @(Import-Csv -LiteralPath (Join-Path $script:folder 'b.pseudonymized.csv') -Encoding UTF8)
-            $script:mapping = @(Import-Csv -LiteralPath (Join-Path $script:folder 'pseudonymization.mapping.csv') -Encoding UTF8)
+            $script:mapping = @(Get-MappingEntry -Path (Join-Path $script:folder 'pseudonymization.mapping.csv'))
         }
 
         It 'Should accept FileInfo objects from the pipeline and return one result per file' {
@@ -181,12 +191,12 @@ Describe 'ConvertTo-XurrentPseudonymized' {
             $script:mappingFile = Join-Path $script:folder 'shared.mapping.csv'
             $first = New-CsvFixture -Folder $script:folder -Name 'first.csv'
             $null = ConvertTo-XurrentPseudonymized -Path $first.FullName -ColumnType $script:types -MappingPath $script:mappingFile
-            $script:linesAfterFirstRun = [System.IO.File]::ReadAllLines($script:mappingFile)
+            $script:linesAfterFirstRun = @(Get-MappingEntry -Path $script:mappingFile | ForEach-Object { $_.Placeholder, $_.Type, $_.Value -join '|' })
 
             $second = New-CsvFixture -Folder $script:folder -Name 'second.csv' -Line @('"Requested by","IP address"', '"Cleo Test","192.0.2.99"', '"Ben Sample","192.0.2.10"')
             $script:result = ConvertTo-XurrentPseudonymized -Path $second.FullName -ColumnType $script:types -MappingPath $script:mappingFile -WarningAction SilentlyContinue
             $script:rows = @(Import-Csv -LiteralPath $script:result.OutputPath -Encoding UTF8)
-            $script:linesAfterSecondRun = [System.IO.File]::ReadAllLines($script:mappingFile)
+            $script:linesAfterSecondRun = @(Get-MappingEntry -Path $script:mappingFile | ForEach-Object { $_.Placeholder, $_.Type, $_.Value -join '|' })
         }
 
         It 'Should keep all existing entries and append the new ones' {
@@ -213,7 +223,7 @@ Describe 'ConvertTo-XurrentPseudonymized' {
             $file = New-CsvFixture -Line @('"Organization"', '"Org Alpha"', '"Text-001"')
             $result = ConvertTo-XurrentPseudonymized -Path $file.FullName -Column 'Organization'
             (Import-Csv -LiteralPath $result.OutputPath -Encoding UTF8).Organization | Should -Be @('Text-001', 'Text-002')
-            (Import-Csv -LiteralPath $result.MappingPath -Encoding UTF8)[1].Value | Should -BeExactly 'Text-001'
+            @(Get-MappingEntry -Path $result.MappingPath)[1].Value | Should -BeExactly 'Text-001'
         }
 
         It 'Should reject a file that is not a mapping' {
@@ -231,13 +241,13 @@ Describe 'ConvertTo-XurrentPseudonymized' {
             $file = New-CsvFixture
             $result = ConvertTo-XurrentPseudonymized -Path $file.FullName -Column 'requested by' -ColumnType @{ 'REQUESTED BY' = 'Name' }
             (Import-Csv -LiteralPath $result.OutputPath -Encoding UTF8)[0].'Requested by' | Should -BeExactly 'Person-001'
-            (Import-Csv -LiteralPath $result.MappingPath -Encoding UTF8).Value | Should -Be @('Ada Example', 'Ben Sample')
+            @(Get-MappingEntry -Path $result.MappingPath).Value | Should -Be @('Ada Example', 'Ben Sample')
         }
 
         It 'Should accept the type name in any case' {
             $file = New-CsvFixture
             $result = ConvertTo-XurrentPseudonymized -Path $file.FullName -ColumnType @{ 'Requested by email' = 'email' }
-            (Import-Csv -LiteralPath $result.MappingPath -Encoding UTF8)[0].Type | Should -BeExactly 'Email'
+            @(Get-MappingEntry -Path $result.MappingPath)[0].Type | Should -BeExactly 'Email'
         }
     }
 
@@ -322,6 +332,64 @@ Describe 'ConvertTo-XurrentPseudonymized' {
             $warnings[0] | Should -Match 'No rows'
             Test-Path -LiteralPath $result.OutputPath | Should -BeFalse
             Test-Path -LiteralPath $result.MappingPath | Should -BeFalse
+        }
+    }
+
+    Context 'When the system can encrypt the mapping' {
+        BeforeAll {
+            Mock -ModuleName $script:dscModuleName -CommandName Test-MappingProtection -MockWith { $true }
+            Mock -ModuleName $script:dscModuleName -CommandName Protect-MappingValue -MockWith { [System.Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($Value)) }
+            Mock -ModuleName $script:dscModuleName -CommandName Unprotect-MappingValue -MockWith { [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($Value)) }
+        }
+
+        It 'Should never write a real value in clear text' {
+            $file = New-CsvFixture
+            $result = ConvertTo-XurrentPseudonymized -Path $file.FullName -Column 'Organization' -ColumnType $script:types
+            $text = [System.IO.File]::ReadAllText($result.MappingPath)
+            foreach ($entry in Get-MappingEntry -Path $result.MappingPath)
+            {
+                $text.Contains($entry.Value) | Should -BeFalse
+            }
+            $text | Should -Match '"EncryptedValue"'
+        }
+
+        It 'Should write an existing mapping in clear text back encrypted, with <Name>' -ForEach @(
+            @{ Name = 'new entries'; Value = 'Eve Example'; Expected = @('Dora Demo', 'Eve Example') }
+            @{ Name = 'no new entries'; Value = 'Dora Demo'; Expected = @('Dora Demo') }
+        ) {
+            $file = New-CsvFixture -Line @('"Requested by"', "`"$Value`"")
+            $mappingFile = Join-Path $file.DirectoryName 'old.mapping.csv'
+            [System.IO.File]::WriteAllLines($mappingFile, @('"Placeholder","Type","Value"', '"Person-001","Name","Dora Demo"'))
+            $null = ConvertTo-XurrentPseudonymized -Path $file.FullName -ColumnType @{ 'Requested by' = 'Name' } -MappingPath $mappingFile
+            [System.IO.File]::ReadAllText($mappingFile) | Should -Not -Match 'Dora|Eve'
+            (Get-MappingEntry -Path $mappingFile).Value | Should -Be $Expected
+        }
+
+        It 'Should leave a mapping in clear text untouched with -WhatIf' {
+            $file = New-CsvFixture -Line @('"Requested by"', '"Dora Demo"')
+            $mappingFile = Join-Path $file.DirectoryName 'old.mapping.csv'
+            [System.IO.File]::WriteAllLines($mappingFile, @('"Placeholder","Type","Value"', '"Person-001","Name","Dora Demo"'))
+            $null = ConvertTo-XurrentPseudonymized -Path $file.FullName -ColumnType @{ 'Requested by' = 'Name' } -MappingPath $mappingFile -WhatIf
+            [System.IO.File]::ReadAllText($mappingFile) | Should -Match 'Dora Demo'
+        }
+    }
+
+    Context 'When the system cannot encrypt the mapping' {
+        BeforeAll {
+            Mock -ModuleName $script:dscModuleName -CommandName Test-MappingProtection -MockWith { $false }
+        }
+
+        It 'Should throw and write neither the output nor the mapping' {
+            $file = New-CsvFixture
+            { ConvertTo-XurrentPseudonymized -Path $file.FullName -ColumnType $script:types -AllowUnprotectedMapping:$false } | Should -Throw '*nothing was written*-AllowUnprotectedMapping*'
+            Get-ChildItem -LiteralPath $file.DirectoryName | ForEach-Object Name | Should -Be 'export.csv'
+        }
+
+        It 'Should write the mapping in clear text with a warning when told to' {
+            $file = New-CsvFixture
+            $result = ConvertTo-XurrentPseudonymized -Path $file.FullName -ColumnType $script:types -AllowUnprotectedMapping -WarningVariable warnings -WarningAction SilentlyContinue
+            ($warnings -join '') | Should -Match 'written in clear text'
+            [System.IO.File]::ReadAllText($result.MappingPath) | Should -Match 'Ada Example'
         }
     }
 }

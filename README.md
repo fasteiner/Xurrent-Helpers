@@ -165,4 +165,7 @@ Get-Content .\summary.txt | ConvertFrom-XurrentPseudonymized -MappingPath .\pseu
 
 - The same value always gets the same placeholder, across columns, files and runs with the same mapping file. An existing mapping is extended, never overwritten.
 - The original export is never changed. Column order, the other columns and multi-line values stay as they are; free text in other columns is **not** scanned for personal data.
-- The mapping file contains the real values. Keep it local and out of every repository; its default name ends in `.mapping.csv`, which this repository's `.gitignore` excludes.
+- The real values in the mapping file are encrypted: only the Windows account that wrote it can read it, on the same computer. Restore results there, and keep the original exports: on a new computer, or after the account is recreated, the mapping can no longer be read.
+- Linux and macOS cannot encrypt the mapping, so the cmdlet stops there without writing anything. `-AllowUnprotectedMapping` writes it in clear text instead.
+- A mapping in clear text from an earlier version can still be read; on Windows, the next pseudonymization writes it back encrypted.
+- Keep the mapping local and out of every repository; its default name ends in `.mapping.csv`, which this repository's `.gitignore` excludes.

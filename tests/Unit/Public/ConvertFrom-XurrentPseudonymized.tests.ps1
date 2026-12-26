@@ -2,6 +2,9 @@ BeforeAll {
     $script:dscModuleName = 'XurrentHelpers'
     Import-Module -Name $script:dscModuleName
 
+    # Only Windows encrypts the mapping; elsewhere it is written in clear text for these tests.
+    $PSDefaultParameterValues = @{ 'ConvertTo-XurrentPseudonymized:AllowUnprotectedMapping' = $true; 'ConvertTo-XurrentPseudonymized:WarningAction' = 'SilentlyContinue' }
+
     # Synthetic mapping as written by ConvertTo-XurrentPseudonymized.
     $script:mappingLines = @(
         '"Placeholder","Type","Value"'
@@ -218,6 +221,18 @@ Describe 'ConvertFrom-XurrentPseudonymized' {
             $result = ConvertFrom-XurrentPseudonymized -Path (Join-Path $TestDrive 'missing.csv') -MappingPath $mapping.FullName -WarningVariable warnings -WarningAction SilentlyContinue
             $result | Should -BeNullOrEmpty
             $warnings[0] | Should -Match 'File not found'
+        }
+    }
+
+    Context 'When the mapping was encrypted by another account' {
+        It 'Should throw and restore nothing' {
+            Mock -ModuleName $script:dscModuleName -CommandName Test-MappingProtection -MockWith { $true }
+            Mock -ModuleName $script:dscModuleName -CommandName Unprotect-MappingValue -MockWith { throw 'Key not valid for use in specified state.' }
+            $folder = Join-Path $TestDrive ([System.Guid]::NewGuid().ToString())
+            $mapping = New-TextFixture -Folder $folder -Name 'foreign.mapping.csv' -Text "`"Placeholder`",`"Type`",`"EncryptedValue`"`r`n`"Person-001`",`"Name`",`"x`"`r`n"
+            $file = New-TextFixture -Folder $folder -Name 'result.txt' -Text 'Person-001'
+            { ConvertFrom-XurrentPseudonymized -Path $file.FullName -MappingPath $mapping.FullName } | Should -Throw '*another Windows account or on another computer*'
+            Get-ChildItem -LiteralPath $folder | ForEach-Object Name | Sort-Object | Should -Be @('foreign.mapping.csv', 'result.txt')
         }
     }
 }

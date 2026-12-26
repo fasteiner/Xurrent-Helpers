@@ -16,9 +16,13 @@ function ConvertTo-XurrentPseudonymized
         are. Free text in the other columns is not scanned for personal data.
 
         The mapping (placeholder -> real value) is written to a separate CSV file with the
-        columns Placeholder, Type and Value. An existing mapping file is extended, never
-        overwritten: its placeholders are reused and new ones continue its numbering. The
-        mapping holds the real values, so keep it local and out of any repository; the default
+        columns Placeholder, Type and EncryptedValue. The real values are encrypted with the
+        Windows Data Protection API (DPAPI): only the Windows account that wrote the mapping can
+        read it, on the same computer. Linux and macOS cannot encrypt it, so nothing is written
+        there unless AllowUnprotectedMapping is set. An existing mapping file is extended, never
+        overwritten: its placeholders are reused and new ones continue its numbering. A
+        mapping in clear text is read as well and written back encrypted. Keep the mapping
+        local and out of any repository; the default
         name ends in .mapping.csv, which a single .gitignore pattern covers.
         ConvertFrom-XurrentPseudonymized uses the mapping to translate analysis results back.
 
@@ -45,6 +49,10 @@ function ConvertTo-XurrentPseudonymized
         Mapping file to read and extend. Defaults to pseudonymization.mapping.csv in the folder
         of the first output file. When the file exists, its entries are kept and new entries are
         appended; it is only written when at least one output file is written.
+
+        .PARAMETER AllowUnprotectedMapping
+        Write the mapping with the real values in clear text where it cannot be encrypted (Linux
+        and macOS). On Windows the mapping is always encrypted and this switch has no effect.
 
         .PARAMETER OutputPath
         File or folder for the pseudonymized CSV. Defaults to <name>.pseudonymized.csv next to
@@ -95,7 +103,11 @@ function ConvertTo-XurrentPseudonymized
 
         [Parameter()]
         [string]
-        $OutputPath
+        $OutputPath,
+
+        [Parameter()]
+        [switch]
+        $AllowUnprotectedMapping
     )
 
     begin
@@ -182,6 +194,8 @@ function ConvertTo-XurrentPseudonymized
 
         $mapping = Import-PseudonymMapping -Path $resolvedMapping
         $savedCount = $mapping.Entries.Count
+        # A mapping in clear text is encrypted with the next write, also without new entries.
+        $encryptExisting = $savedCount -gt 0 -and -not $mapping.IsProtected -and (Test-MappingProtection)
         $nextNumber = @{ Name = 1; Email = 1; IP = 1; Text = 1 }
 
         foreach ($target in $targets)
@@ -259,22 +273,10 @@ function ConvertTo-XurrentPseudonymized
                 {
                     # The mapping is saved before the first output file, so no file with
                     # placeholders exists that the mapping cannot translate back.
-                    if ($mapping.Entries.Count -gt $savedCount)
+                    if ($mapping.Entries.Count -gt $savedCount -or $encryptExisting)
                     {
-                        [void][System.IO.Directory]::CreateDirectory([System.IO.Path]::GetDirectoryName($resolvedMapping))
-                        $mappingLines = $mapping.Entries | ConvertTo-Csv -NoTypeInformation
-                        # Write next to the mapping and swap it in, so an interrupted write never
-                        # truncates an existing mapping that earlier exports depend on.
-                        $temporaryMapping = "$resolvedMapping.tmp"
-                        [System.IO.File]::WriteAllLines($temporaryMapping, $mappingLines, $utf8NoBom)
-                        if ([System.IO.File]::Exists($resolvedMapping))
-                        {
-                            [System.IO.File]::Replace($temporaryMapping, $resolvedMapping, [NullString]::Value)
-                        }
-                        else
-                        {
-                            [System.IO.File]::Move($temporaryMapping, $resolvedMapping)
-                        }
+                        Export-PseudonymMapping -Path $resolvedMapping -Entry $mapping.Entries -AllowUnprotected:$AllowUnprotectedMapping
+                        $encryptExisting = $false
                         $savedCount = $mapping.Entries.Count
                     }
 
